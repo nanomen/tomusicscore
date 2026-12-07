@@ -1,7 +1,9 @@
 name: tomusicscore
 services:
   tomusicscore:
-    build: .
+    build:
+      context: .
+      target: ${TOMUSICSCORE_TARGET:-full}
     platform: linux/amd64
     init: true
     restart: unless-stopped

@@ -65,12 +65,13 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// Check both engines before accepting uploads.
-	checkCtx, cancelCheck := context.WithTimeout(ctx, 15*time.Second)
-	err = exec.CommandContext(checkCtx, engine.python, "-c", "from PIL import Image; import verovio; verovio.toolkit()").Run()
-	cancelCheck()
-	if err != nil {
-		return errors.New("для PYTHON_BIN нужны модули Pillow и Verovio")
+	if engine.python != "" {
+		checkCtx, cancelCheck := context.WithTimeout(ctx, 15*time.Second)
+		err = exec.CommandContext(checkCtx, engine.python, "-c", "import verovio; verovio.toolkit()").Run()
+		cancelCheck()
+		if err != nil {
+			return errors.New("для экспорта MIDI нужен модуль Verovio в PYTHON_BIN")
+		}
 	}
 
 	versionCtx, cancelVersion := context.WithTimeout(ctx, 15*time.Second)

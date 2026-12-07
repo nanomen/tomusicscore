@@ -102,3 +102,43 @@ func TestMultipleMovements(t *testing.T) {
 		t.Fatal(files)
 	}
 }
+
+func TestXMLOnlyRequestsSurviveRestart(t *testing.T) {
+	dir := t.TempDir()
+	s := newService(dir, converter{python: "python3"})
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.URL.RawQuery = "format=musicxml"
+		s.routes().ServeHTTP(w, r)
+	})
+	response := uploadForTest(t, h, example)
+	if response.Code != 202 {
+		t.Fatal(response.Code, response.Body.String())
+	}
+	restarted := newService(dir, converter{python: "python3"})
+	if err := restarted.restore(); err != nil {
+		t.Fatal(err)
+	}
+	if j := <-restarted.queue; !j.MusicXMLOnly {
+		t.Fatal(j)
+	}
+}
+
+func TestXMLOnlyStartupWithoutPython(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"Audiveris", "pdfinfo"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", dir)
+	t.Setenv("AUDIVERIS_BIN", "Audiveris")
+	t.Setenv("PYTHON_BIN", "missing-python")
+	t.Setenv("OUTPUT_FORMAT", "musicxml")
+	if c, err := newConverter(); err != nil || c.python != "" {
+		t.Fatalf("%+v %v", c, err)
+	}
+	t.Setenv("OUTPUT_FORMAT", "full")
+	if _, err := newConverter(); err == nil {
+		t.Fatal("expected missing MIDI dependency")
+	}
+}

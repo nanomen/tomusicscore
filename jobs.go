@@ -28,14 +28,15 @@ type artifact struct {
 }
 
 type job struct {
-	ID      string     `json:"id"`
-	Status  string     `json:"status"`
-	URL     string     `json:"status_url"`
-	Created time.Time  `json:"created_at"`
-	Expires *time.Time `json:"expires_at,omitempty"`
-	Files   []artifact `json:"files,omitempty"`
-	Warning string     `json:"warning,omitempty"`
-	Error   string     `json:"error,omitempty"`
+	MusicXMLOnly bool       `json:"musicxml_only,omitempty"`
+	ID           string     `json:"id"`
+	Status       string     `json:"status"`
+	URL          string     `json:"status_url"`
+	Created      time.Time  `json:"created_at"`
+	Expires      *time.Time `json:"expires_at,omitempty"`
+	Files        []artifact `json:"files,omitempty"`
+	Warning      string     `json:"warning,omitempty"`
+	Error        string     `json:"error,omitempty"`
 }
 
 type service struct {
@@ -152,7 +153,7 @@ func (s *service) worker(ctx context.Context) error {
 				return err
 			}
 			timed, cancel := context.WithTimeout(ctx, jobTimeout)
-			files, warning, err := s.engine.convert(timed, dir, j.URL)
+			files, warning, err := s.engine.convert(timed, dir, j.URL, j.MusicXMLOnly)
 			timedOut := timed.Err() == context.DeadlineExceeded
 			cancel()
 			if ctx.Err() != nil {

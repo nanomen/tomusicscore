@@ -79,6 +79,11 @@ func problem(w http.ResponseWriter, code int, message string) {
 }
 
 func (s *service) upload(w http.ResponseWriter, r *http.Request) {
+	format := r.URL.Query().Get("format")
+	if format != "" && format != "musicxml" {
+		problem(w, 400, "Поддерживается параметр format=musicxml.")
+		return
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxFileSize+(1<<20))
 	reader, err := r.MultipartReader()
 	if err != nil {
@@ -135,7 +140,7 @@ func (s *service) upload(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	j := job{ID: id, Status: "queued", Created: time.Now().UTC(), URL: "/v1/jobs/" + id}
+	j := job{MusicXMLOnly: format == "musicxml" || s.engine.python == "", ID: id, Status: "queued", Created: time.Now().UTC(), URL: "/v1/jobs/" + id}
 	if err = saveJob(stage, j); err != nil {
 		internalError(w, err)
 		return

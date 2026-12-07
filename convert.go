@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	_ "embed"
@@ -13,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime/debug"
 	"sort"
 	"strconv"
 	"strings"
@@ -25,16 +27,22 @@ type converter struct{ audiveris, python, pdfinfo string }
 
 func newConverter() (converter, error) {
 	var c converter
-	var err error
-	for name, dst := range map[string]*string{
-		setting("AUDIVERIS_BIN", "Audiveris"): &c.audiveris,
-		setting("PYTHON_BIN", "python3"):      &c.python,
-		"pdfinfo":                             &c.pdfinfo,
-	} {
-		*dst, err = exec.LookPath(name)
+	programs := map[string]*string{
+		setting("AUDIVERIS_BIN", "Audiveris"): &c.audiveris, "pdfinfo": &c.pdfinfo,
+	}
+	switch setting("OUTPUT_FORMAT", "full") {
+	case "full":
+		programs[setting("PYTHON_BIN", "python3")] = &c.python
+	case "musicxml":
+	default:
+		return c, errors.New("OUTPUT_FORMAT должен быть full или musicxml")
+	}
+	for name, dst := range programs {
+		bin, err := exec.LookPath(name)
 		if err != nil {
 			return c, err
 		}
+		*dst = bin
 	}
 	return c, nil
 }
@@ -163,7 +171,7 @@ func hasNotation(data []byte) bool {
 // Audiveris records the absolute input path in both MusicXML source fields.
 var sourceField = regexp.MustCompile(`(<source>|<miscellaneous-field name="source-file">)[^<]*`)
 
-func (c converter) convert(ctx context.Context, dir, statusURL string) ([]artifact, string, error) {
+func (c converter) convert(ctx context.Context, dir, statusURL string, xmlOnly bool) ([]artifact, string, error) {
 	work := filepath.Join(dir, "work")
 	result := filepath.Join(dir, "result")
 	for _, path := range []string{work, result} {
@@ -180,38 +188,42 @@ func (c converter) convert(ctx context.Context, dir, statusURL string) ([]artifa
 	}
 	input := inputs[0]
 	var warnings []string
+	page := photoInput{path: input}
 	if filepath.Ext(input) == ".pdf" {
 		if err := c.checkPDF(ctx, work, input); err != nil {
 			return nil, "", err
 		}
 	} else {
-		normalized := filepath.Join(work, "input.png")
-		info, err := runTool(ctx, work, c.python, "-c", helper, "photo", input, normalized)
+		page, err = preparePhoto(ctx, input, work)
 		if err != nil {
-			var exit *exec.ExitError
-			if errors.As(err, &exit) && exit.ExitCode() == 3 {
-				return nil, "", errors.New("Изображение слишком велико. Максимум 48 Мп и 32 767 пикселей по стороне.")
-			}
-			return nil, "", errors.New("Не удалось прочитать изображение. Сохраните его как JPEG или PNG.")
+			return nil, "", err
 		}
-		if strings.TrimSpace(info) == "small-staff" {
-			warnings = append(warnings, "На исходном снимке мелкие ноты. Сверьте высоты, повторы и подписи аккордов с оригиналом.")
+		debug.FreeOSMemory()
+		if page.smallStaff {
+			warnings = append(warnings, "На исходном снимке мелкий нотный стан. Сверьте высоту нот и знаки альтерации с оригиналом.")
 		}
-		input = normalized
 	}
 	output := filepath.Join(work, "export")
-	omrLog, omrErr := runTool(ctx, work, c.audiveris, "-batch", "-transcribe", "-export",
-		"-constant", "org.audiveris.omr.sheet.BookManager.useCompression=false",
-		"-constant", "org.audiveris.omr.sheet.BookManager.useOpus=false",
-		"-constant", "org.audiveris.omr.text.Language.defaultSpecification="+setting("OCR_LANGUAGES", "eng"),
-		"-output", output, "--", input)
-	paths, err := scoreExports(output)
-	if err != nil || len(paths) == 0 {
+	paths, omrLog, omrErr := c.transcribe(ctx, work, output, page)
+	if len(paths) == 0 && page.grayscale != "" && ctx.Err() == nil {
+		if err := os.Rename(page.grayscale, page.path); err != nil {
+			return nil, "", err
+		}
+		output = filepath.Join(work, "retry")
+		paths, omrLog, omrErr = c.transcribe(ctx, work, output, page)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, "", err
+	}
+	if len(paths) == 0 {
 		return nil, "", errors.New("Не удалось распознать ноты. Попробуйте более чёткий и ровный снимок печатной страницы.")
 	}
 	var files []artifact
-	if strings.Contains(omrLog, "no correct rhythm") {
-		warnings = append(warnings, "Распознаватель обнаружил такты с несогласованным ритмом. Проверьте длительности нот и пауз перед воспроизведением.")
+	logs, _ := filepath.Glob(filepath.Join(output, "*.log"))
+	if bars := uncertainBars(logs); len(bars) > 0 {
+		warnings = append(warnings, "Проверьте длительности нот и пауз. Такты с несогласованным ритмом — "+strings.Join(bars, ", ")+".")
+	} else if strings.Contains(omrLog, "no correct rhythm") {
+		warnings = append(warnings, "Распознаватель обнаружил такты с несогласованным ритмом. Проверьте длительности нот и пауз.")
 	}
 	if omrErr != nil {
 		warnings = append(warnings, "Часть материала могла быть пропущена при распознавании.")
@@ -236,9 +248,12 @@ func (c converter) convert(ctx context.Context, dir, statusURL string) ([]artifa
 			return nil, "", err
 		}
 		files = append(files, artifact{"musicxml", name, statusURL + "/files/" + name})
+		if xmlOnly || c.python == "" {
+			continue
+		}
 		midiName := base + ".mid"
 		midi := filepath.Join(result, midiName)
-		_, err = runTool(ctx, work, c.python, "-c", helper, "midi", musicXML, midi)
+		_, err = runTool(ctx, work, c.python, "-c", helper, musicXML, midi)
 		if err != nil || !isMIDI(midi) {
 			os.Remove(midi)
 			warnings = append(warnings, "Не удалось создать "+midiName+". Партитуру можно прослушать в нотном редакторе.")
@@ -250,6 +265,50 @@ func (c converter) convert(ctx context.Context, dir, statusURL string) ([]artifa
 		return nil, "", errors.New("В партитуре не удалось распознать ни одной ноты.")
 	}
 	return files, strings.Join(warnings, " "), nil
+}
+
+func (c converter) transcribe(ctx context.Context, work, output string, page photoInput) ([]string, string, error) {
+	args := []string{"-batch", "-swap", "-transcribe", "-export",
+		"-constant", "org.audiveris.omr.sheet.BookManager.useCompression=false",
+		"-constant", "org.audiveris.omr.sheet.BookManager.useOpus=false",
+		"-constant", "org.audiveris.omr.text.Language.defaultSpecification=" + setting("OCR_LANGUAGES", "eng")}
+	if page.smallStaff {
+		// A dot next to a sustained note can also be close to another voice's rest.
+		args = append(args, "-constant", "org.audiveris.omr.sig.relation.AugmentationRelation.restHeightRatio=0.25")
+	}
+	logText, err := runTool(ctx, work, c.audiveris, append(args, "-output", output, "--", page.path)...)
+	paths, readErr := scoreExports(output)
+	if err == nil {
+		err = readErr
+	}
+	return paths, logText, err
+}
+
+var badRhythm = regexp.MustCompile(`MeasureStack#([0-9]+) no correct rhythm`)
+
+func uncertainBars(logs []string) []string {
+	var bars []string
+	seen := map[string]bool{}
+	for _, path := range logs {
+		f, err := os.Open(path)
+		if err != nil {
+			continue
+		}
+		scanner := bufio.NewScanner(f)
+		for scanner.Scan() {
+			m := badRhythm.FindStringSubmatch(scanner.Text())
+			if m != nil && !seen[m[1]] {
+				if len(bars) == 12 {
+					f.Close()
+					return append(bars, "…")
+				}
+				seen[m[1]] = true
+				bars = append(bars, m[1])
+			}
+		}
+		f.Close()
+	}
+	return bars
 }
 
 func isMIDI(path string) bool {
