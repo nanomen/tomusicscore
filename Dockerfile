@@ -21,10 +21,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN mkdir -p /opt/tessdata && curl -fsSL --retry 3 -o /opt/tessdata/eng.traineddata \
       https://raw.githubusercontent.com/tesseract-ocr/tessdata/4.1.0/eng.traineddata && \
     echo 'daa0c97d651c19fba3b25e81317cd697e9908c8208090c94c3905381c23fc047  /opt/tessdata/eng.traineddata' | sha256sum -c - && \
+    curl -fsSL --retry 3 -o /opt/tessdata/rus.traineddata \
+      https://raw.githubusercontent.com/tesseract-ocr/tessdata/4.1.0/rus.traineddata && \
+    echo '681be2c2bead1bc7bd235df88c44e8e60ae73ae866840c0ad4e3b4c247bd37c2  /opt/tessdata/rus.traineddata' | sha256sum -c - && \
     sed -i 's/^java-options=-Xmx8G$/java-options=-Xmx2G/' /opt/audiveris/lib/app/Audiveris.cfg && \
     useradd --create-home --uid 10001 score && install -d -m 700 -o score -g score /data
 ENV AUDIVERIS_BIN=/opt/audiveris/bin/Audiveris \
     PYTHON_BIN=/usr/bin/python3 \
+    OCR_LANGUAGES=eng+rus \
     TESSDATA_PREFIX=/opt/tessdata \
     JAVA_TOOL_OPTIONS="-Djava.awt.headless=true -Dsun.java2d.uiScale=1 -XX:ActiveProcessorCount=2" \
     DATA_DIR=/data LISTEN_ADDR=:3000

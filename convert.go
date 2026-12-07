@@ -179,32 +179,40 @@ func (c converter) convert(ctx context.Context, dir, statusURL string) ([]artifa
 		return nil, "", errors.New("Исходный файл недоступен.")
 	}
 	input := inputs[0]
+	var warnings []string
 	if filepath.Ext(input) == ".pdf" {
 		if err := c.checkPDF(ctx, work, input); err != nil {
 			return nil, "", err
 		}
 	} else {
 		normalized := filepath.Join(work, "input.png")
-		if _, err := runTool(ctx, work, c.python, "-c", helper, "photo", input, normalized); err != nil {
+		info, err := runTool(ctx, work, c.python, "-c", helper, "photo", input, normalized)
+		if err != nil {
 			var exit *exec.ExitError
 			if errors.As(err, &exit) && exit.ExitCode() == 3 {
 				return nil, "", errors.New("Изображение слишком велико. Максимум 48 Мп и 32 767 пикселей по стороне.")
 			}
 			return nil, "", errors.New("Не удалось прочитать изображение. Сохраните его как JPEG или PNG.")
 		}
+		if strings.TrimSpace(info) == "small-staff" {
+			warnings = append(warnings, "На исходном снимке мелкие ноты. Сверьте высоты, повторы и подписи аккордов с оригиналом.")
+		}
 		input = normalized
 	}
 	output := filepath.Join(work, "export")
-	_, omrErr := runTool(ctx, work, c.audiveris, "-batch", "-transcribe", "-export",
+	omrLog, omrErr := runTool(ctx, work, c.audiveris, "-batch", "-transcribe", "-export",
 		"-constant", "org.audiveris.omr.sheet.BookManager.useCompression=false",
 		"-constant", "org.audiveris.omr.sheet.BookManager.useOpus=false",
+		"-constant", "org.audiveris.omr.text.Language.defaultSpecification="+setting("OCR_LANGUAGES", "eng"),
 		"-output", output, "--", input)
 	paths, err := scoreExports(output)
 	if err != nil || len(paths) == 0 {
 		return nil, "", errors.New("Не удалось распознать ноты. Попробуйте более чёткий и ровный снимок печатной страницы.")
 	}
 	var files []artifact
-	var warnings []string
+	if strings.Contains(omrLog, "no correct rhythm") {
+		warnings = append(warnings, "Распознаватель обнаружил такты с несогласованным ритмом. Проверьте длительности нот и пауз перед воспроизведением.")
+	}
 	if omrErr != nil {
 		warnings = append(warnings, "Часть материала могла быть пропущена при распознавании.")
 	}
