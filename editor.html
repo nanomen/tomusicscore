@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Редактор партитуры · tomusicscore</title>
+<link rel="stylesheet" href="/editor-assets/style.css">
+<script type="module" src="/editor-assets/editor.js"></script>
+</head><body>
+<header><div class="wrap brandbar"><a href="/" class="brand"><span aria-hidden="true">♫</span> tomusicscore</a><a id="back" href="/">К загрузке</a></div></header>
+<main class="wrap">
+<div class="titlebar"><div><h1>Редактор партитуры</h1><p id="filename">MusicXML</p></div>
+<div class="actions"><label class="button light" id="open-label">Открыть MusicXML<input type="file" id="open" accept=".musicxml,.xml,application/xml,text/xml" aria-label="Открыть файл MusicXML"></label><button id="download" disabled>Скачать MusicXML</button></div></div>
+<p id="message" role="status" aria-live="polite"></p>
+<a id="guitar-demo" href="/editor?example=guitar" hidden>Открыть гитарный пример с аккордами</a>
+<section id="studio" hidden aria-label="Партитура">
+<div class="controls"><div class="modes" aria-label="Вид партитуры"><button id="view-score" class="mode" aria-pressed="true">Ноты</button><button id="view-xml" class="mode" aria-pressed="false">MusicXML</button></div>
+<div class="history"><button class="flat" id="undo" disabled>Отменить</button><button class="flat" id="redo" disabled>Повторить</button></div></div>
+<div id="notation">
+<div class="transport"><button id="play">Слушать</button><button id="stop" class="light" disabled>Стоп</button><input id="seek" type="range" min="0" max="0" step="0.05" value="0" disabled aria-label="Позиция воспроизведения"><output id="clock">0:00</output></div>
+<div class="guitar-tools"><label><input id="guitar-mode" type="checkbox" checked> Гитарные подсказки</label><button id="guitar-download" class="flat" type="button">Скачать с подсказками</button></div>
+<details id="guitar-key"><summary>Как играть по буквам</summary><p>C — до, D — ре, E — ми, F — фа, G — соль, A — ля, B — си. Знак # повышает звук на полтона, b понижает. Буква m в Em означает минор. В C/E после косой черты указан бас — ми.</p><p>Аккорды под нотами выделены рамкой. Нажмите подпись. Для одного звука появятся струна и лад, для аккорда — аппликатура. Строй от толстой струны к тонкой — E A D G B E.</p></details>
+<div class="paper"><div id="sheet-scroll"><iframe id="sheet" title="Нотный стан. Выберите ноту для правки." sandbox="allow-same-origin"></iframe></div>
+<div class="pages"><button id="prev-page" class="flat" aria-label="Предыдущая страница">←</button><span id="page-label"></span><button id="next-page" class="flat" aria-label="Следующая страница">→</button></div></div>
+<div class="inspector"><div class="selection"><div><h2 id="selection-title">Выберите ноту</h2><p id="location"></p></div><div><button id="prev-note" class="flat" aria-label="Предыдущая нота">←</button><button id="next-note" class="flat" aria-label="Следующая нота">→</button></div></div>
+<div id="guitar-hint" class="guitar-hint" hidden>
+<p id="guitar-pitch"></p><p id="guitar-chord"></p>
+<div id="guitar-shape" hidden><table aria-label="Аппликатура для гитары, от толстой струны к тонкой"><thead><tr><th scope="row">Струна</th><th scope="col">6</th><th scope="col">5</th><th scope="col">4</th><th scope="col">3</th><th scope="col">2</th><th scope="col">1</th></tr></thead><tbody><tr id="guitar-frets"><th scope="row">Лад</th></tr></tbody></table><p class="hint">6-я струна — самая толстая. 0 — открытая струна, × — пропустить.</p></div>
+</div>
+<form id="note-form"><fieldset id="fields" disabled>
+<label>Нота<select id="step"><option value="C">До</option><option value="D">Ре</option><option value="E">Ми</option><option value="F">Фа</option><option value="G">Соль</option><option value="A">Ля</option><option value="B">Си</option></select></label>
+<label>Альтерация<select id="alter"><option value="-2">𝄫 Дубль-бемоль</option><option value="-1">♭ Бемоль</option><option value="0">♮ Бекар</option><option value="1">♯ Диез</option><option value="2">𝄪 Дубль-диез</option></select></label>
+<label>Октава<input id="octave" required type="number" min="0" max="9" step="1"></label>
+<label>Длительность<select id="rhythm"><option value="whole">Целая</option><option value="half">Половинная</option><option value="quarter">Четверть</option><option value="eighth">Восьмая</option><option value="16th">1/16</option><option value="32nd">1/32</option><option value="64th">1/64</option></select></label><label class="check"><input id="dot" type="checkbox"> С точкой</label>
+<button type="submit" id="apply-note">Применить</button><button type="button" class="flat" id="discard-note" hidden>Сбросить ввод</button>
+</fieldset></form><p class="hint" id="edit-hint"></p></div>
+</div>
+<div id="xml-pane" hidden><label for="source">Исходный текст MusicXML</label><textarea id="source" spellcheck="false" autocapitalize="off"></textarea><div class="actions"><button id="apply-xml">Применить XML</button><button id="discard-xml" class="light">Сбросить ввод</button></div></div>
+<p class="foot">Правки хранятся в этой вкладке до перезагрузки. Скачайте MusicXML, чтобы сохранить свою версию.</p>
+</section>
+</main></body></html>

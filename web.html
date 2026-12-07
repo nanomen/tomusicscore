@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tomusicscore · Распознавание нот</title>
+<style>
+:root{color-scheme:light;--paper:#f8f6ef;--ink:#242721;--muted:#575b50;--rule:#c7cabd;--green:#255340;--serif:"Spectral","PT Serif",Georgia,serif;--sans:"Inter","DejaVu Sans",Arial,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 var(--sans)}
+.wrap{max-width:1080px;margin:auto;padding:0 5vw}header{padding:24px 0 17px;border-bottom:1px solid var(--ink);display:flex;align-items:center;gap:12px}
+.brand{font:600 25px/1 var(--serif);letter-spacing:-1px}.mark{color:var(--green);font:32px/1 Georgia,serif}
+main{padding:50px 0 64px}h1,h2,p{margin:0}h1{font:normal clamp(38px,6vw,74px)/1.07 var(--serif);letter-spacing:-.05em;max-width:860px}
+h2{font:normal 29px/1.22 var(--serif);letter-spacing:-.035em}.intro{color:var(--muted);max-width:680px;margin-top:18px}
+.columns{margin-top:35px;display:grid;grid-template-columns:1.2fr 1fr;gap:22px;align-items:stretch}
+.panel{padding:25px;border:1px solid var(--rule);border-radius:5px;background:#fffef9;min-width:0}
+.sample{background:#ebece3;display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;gap:16px}
+.score{display:block;width:100%;padding:8px 0;mix-blend-mode:multiply}
+.drop{display:flex;align-items:center;justify-content:center;flex-direction:column;text-align:center;border:1.5px dashed #909c8c;border-radius:3px;padding:20px 12px;cursor:pointer;min-height:110px;margin:19px 0 15px;position:relative}
+.drop:hover,.over,.drop:focus-within{background:#f0f3e9;border-color:var(--green)}.drop:focus-within{outline:2px solid var(--green)}
+.drop input{position:absolute;opacity:0;inset:0;width:100%;height:100%;cursor:pointer}
+#filename{font-weight:600;overflow-wrap:anywhere}small,.hint{color:var(--muted);font-size:13px}.hint{margin-top:12px}
+button,.download{appearance:none;border:1px solid var(--green);background:var(--green);color:white;border-radius:3px;padding:10px 16px;font:600 14px/1.4 var(--sans);cursor:pointer;text-decoration:none}
+button:hover,.download:hover{background:#173e2e}button:disabled{opacity:.55;cursor:default}button:focus-visible,a:focus-visible{outline:3px solid #bb851d;outline-offset:3px}
+.secondary{background:transparent;color:var(--green)}.secondary:hover{background:#dfe3d8}a{color:var(--green)}
+#result{margin-top:22px;border-top:3px solid var(--green)}#status{margin-top:10px}.files{display:flex;gap:10px;flex-wrap:wrap}.files:not(:empty){margin-top:18px}
+.open-editor{margin-left:10px;font-size:14px}.files .original{background:transparent;color:var(--green)}#message{color:#8b392d;margin-top:10px}#message:empty,.hint:empty{display:none}
+@media(max-width:730px){.columns{grid-template-columns:1fr}.wrap{padding:0 20px}main{padding-top:34px}.panel{padding:20px}.sample{gap:12px}}
+</style>
+</head>
+<body><div class="wrap">
+<header><span class="mark" aria-hidden="true">♫</span><span class="brand">tomusicscore</span></header>
+<main>
+<h1>Из нотной страницы<br>в MusicXML и MIDI</h1>
+<p class="intro">Загрузите PDF или фотографию печатных нот. Прослушайте результат, исправьте ноты в редакторе и скачайте партитуру.</p>
+<div class="columns">
+<form class="panel" id="upload">
+<h2>Ваша партитура</h2>
+<label class="drop" id="drop"><input type="file" id="file" accept="application/pdf,image/png,image/jpeg" aria-label="Выберите PDF, JPEG или PNG"><span id="filename">Выберите или перетащите файл</span><small>PDF, JPEG или PNG · до 25 МиБ</small></label>
+<button id="submit" type="submit" disabled>Распознать ноты</button>
+<a class="open-editor" href="/editor">Открыть MusicXML</a>
+<p class="hint">До 20 страниц в PDF. Для фото снимите страницу сверху при ровном освещении.</p>
+<p role="alert" id="message"></p>
+</form>
+<section class="sample panel"><div><h2>Попробовать на примере</h2><small>Мелодия в до мажоре · 4 такта</small></div><a href="/examples/melody.pdf" title="Открыть исходный PDF"><img class="score" src="/examples/melody.png" alt="Четыре такта мелодии в скрипичном ключе. Открыть PDF"></a><button id="demo" class="secondary" type="button">Распознать пример</button><a href="/editor?example=1">Открыть пример в редакторе</a></section>
+</div>
+<section id="result" class="panel" hidden><h2 id="heading">Результат</h2><p id="status" role="status" aria-live="polite"></p><div class="files" id="files"></div><p class="hint" id="note"></p></section>
+</main></div>
+<script>
+'use strict';
+const el = id => document.getElementById(id);
+let selected, busy = false, timer, generation = 0;
+function buttons() {
+  el('submit').disabled = busy || !selected;
+  el('demo').disabled = busy;
+}
+function selectFile(file) {
+  selected = file;
+  el('filename').textContent = file?.name || 'Выберите или перетащите файл';
+  el('message').textContent = '';
+  if (file && file.size > 25 * 1024 * 1024) {
+    selected = null;
+    el('message').textContent = 'Размер файла превышает 25 МиБ.';
+  }
+  buttons();
+}
+el('file').onchange = e => selectFile(e.target.files[0]);
+for (const name of ['dragover','dragleave','drop']) el('drop').addEventListener(name, e => {
+  e.preventDefault();
+  el('drop').classList.toggle('over',name === 'dragover');
+  if (name === 'drop') selectFile(e.dataTransfer.files[0]);
+});
+async function start(file) {
+  const data = new FormData();
+  data.append('file',file);
+  const res = await fetch('/v1/jobs',{method:'POST',body:data});
+  const job = await res.json();
+  if (!res.ok) throw new Error(job.error || 'Не удалось загрузить файл.');
+  location.hash = job.id;
+}
+async function send(getFile) {
+  busy = true; buttons(); el('message').textContent = '';
+  try { await start(await getFile()); }
+  catch (e) { el('message').textContent = e.message; }
+  finally { busy = false; buttons(); }
+}
+el('upload').onsubmit = e => { e.preventDefault(); if (selected && !busy) send(() => selected); };
+el('demo').onclick = () => send(async () => {
+  const res = await fetch('/examples/melody.pdf');
+  if (!res.ok) throw new Error('Не удалось загрузить пример.');
+  return new File([await res.blob()],'melody.pdf',{type:'application/pdf'});
+});
+function watch() {
+  clearTimeout(timer);
+  const gen = ++generation, id = location.hash.slice(1);
+  el('result').hidden = !/^[0-9a-f]{32}$/.test(id);
+  if (el('result').hidden) return;
+  el('heading').textContent = 'Результат';
+  el('status').textContent = 'Проверяем задание…';
+  el('files').replaceChildren(); el('note').textContent = '';
+  async function poll() {
+    try {
+      const res = await fetch('/v1/jobs/'+id);
+      if (res.status >= 500) throw new Error('server');
+      const j = await res.json();
+      if (gen !== generation) return;
+      if (!res.ok || j.status === 'failed') {
+        el('heading').textContent = 'Распознавание недоступно'; el('note').textContent = '';
+        el('status').textContent = j.error || 'Не удалось открыть задание.'; return;
+      }
+      if (j.status === 'done') {
+        el('heading').textContent = 'Партитура готова';
+        el('status').textContent = j.warning || 'Откройте ноты, чтобы прослушать и сверить их с оригиналом.';
+        for (const f of j.files) {
+          const a = document.createElement('a'); a.className = 'download'; a.href = f.url; a.download = f.name;
+          const number = f.name.match(/score-(\d+)/)?.[1];
+          a.textContent = (f.format === 'midi' ? 'Скачать MIDI' : 'Скачать MusicXML') + (number ? ' · '+Number(number) : '');
+          if (f.format === 'musicxml') {
+            const edit = document.createElement('a');
+            edit.className = 'download';
+            edit.href = '/editor?' + new URLSearchParams({job:j.id,file:f.name});
+            edit.textContent = 'Открыть в редакторе' + (number ? ' · '+Number(number) : '');
+            el('files').append(edit);
+          }
+          a.classList.add('original');
+          el('files').append(a);
+        }
+        el('note').textContent = 'Файлы доступны до '+new Date(j.expires_at).toLocaleString('ru-RU')+'.'; return;
+      }
+      el('status').textContent = j.status === 'queued' ? 'Файл в очереди.' : 'Распознаём нотную запись…';
+      el('note').textContent = 'Можно закрыть вкладку и вернуться по её адресу.';
+    } catch {
+      if (gen !== generation) return;
+      el('status').textContent = 'Нет связи с сервисом. Повторяем запрос…';
+    }
+    timer = setTimeout(poll,2500);
+  }
+  poll();
+}
+window.addEventListener('hashchange',watch);
+watch();
+</script></body></html>

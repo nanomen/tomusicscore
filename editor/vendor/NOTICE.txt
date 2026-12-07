@@ -1,0 +1,9 @@
+Verovio 6.4.1, RISM Digital / Verovio contributors, LGPL-3.0-only.
+verovio.mjs and verovio-module.mjs are the unmodified ES modules distributed in
+https://registry.npmjs.org/verovio/-/verovio-6.4.1.tgz
+Corresponding source: https://github.com/rism-digital/verovio/tree/version-6.4.1
+These two files can be replaced before building the Go binary.
+
+@tonejs/midi 2.0.28, Yotam Mann and contributors, MIT.
+Midi.js is the browser bundle from https://registry.npmjs.org/@tonejs/midi/-/midi-2.0.28.tgz
+Source: https://github.com/Tonejs/Midi
